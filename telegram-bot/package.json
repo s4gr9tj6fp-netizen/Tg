@@ -1,0 +1,17 @@
+{
+  "name": "telegram-media-catalog-bot",
+  "version": "1.0.0",
+  "description": "Telegram-бот на grammY с Web App каталогом медиа (фото/видео), хранение в SQLite (better-sqlite3)",
+  "main": "index.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node --watch index.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.3.0",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "grammy": "^1.30.0"
+  }
+}

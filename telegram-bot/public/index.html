@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>Каталог медиа</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  :root{
+    --bg:#0f1115; --bg2:#161922; --text:#eef0f4; --hint:#8b93a7; --accent:#7c6cf0; --accent2:#4fd1c5;
+  }
+  [data-theme="light"]{
+    --bg:#f5f6fa; --bg2:#ffffff; --text:#12141a; --hint:#6b7280; --accent:#5b4fd1; --accent2:#0f9488;
+  }
+  html, body { background: var(--bg); color: var(--text); }
+  .font-display{ font-family: "Space Grotesk","Inter",system-ui,sans-serif; }
+  .card{ background: var(--bg2); border: 2px solid rgba(128,128,128,0.15); transition: transform .15s, border-color .15s; }
+  .card:active{ transform: scale(0.97); }
+  .card.selected{ border-color: var(--accent); box-shadow:0 0 0 2px rgba(124,108,240,.35); }
+  .chip{ background: rgba(124,108,240,0.12); color: var(--accent); }
+  .accordion-arrow{ transition: transform .2s; }
+  .accordion-open .accordion-arrow{ transform: rotate(90deg); }
+  ::-webkit-scrollbar{ width:6px; height:6px; }
+  ::-webkit-scrollbar-thumb{ background: rgba(128,128,128,0.3); border-radius:4px; }
+  .skeleton{ background: linear-gradient(90deg, rgba(128,128,128,.1) 25%, rgba(128,128,128,.2) 37%, rgba(128,128,128,.1) 63%); background-size:400% 100%; animation: sh 1.4s ease infinite; }
+  @keyframes sh{0%{background-position:100% 0}100%{background-position:0 0}}
+  .video-badge, .lock-badge{ backdrop-filter: blur(4px); background: rgba(0,0,0,.5); color:#fff; }
+  .blurred{ filter: blur(14px) brightness(.6); transform: scale(1.15); }
+  .link-card,.doc-card{ display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; padding:8px; text-align:center; }
+  dialog::backdrop{ background: rgba(0,0,0,.75); }
+  .modal{ background: var(--bg2); color: var(--text); border:none; border-radius:16px; max-width:95vw; }
+  .heart-btn{ position:absolute; top:6px; left:6px; z-index:5; }
+</style>
+</head>
+<body class="min-h-screen font-display pb-32" data-theme="dark">
+
+  <header class="sticky top-0 z-10 px-4 pt-4 pb-3 backdrop-blur bg-[var(--bg)]/90 border-b border-white/5">
+    <div class="flex items-center justify-between">
+      <h1 class="text-xl font-semibold tracking-tight" data-i18n="title">Каталог медиа</h1>
+      <div class="flex items-center gap-2">
+        <span id="balance-chip" class="chip text-xs px-2 py-1 rounded-full hidden">— 🎫</span>
+        <button id="settings-btn" class="text-xl">⚙️</button>
+      </div>
+    </div>
+    <div class="mt-2 flex gap-2">
+      <input id="search-input" type="text" placeholder="Поиск по коду/тегу/названию..." data-i18n-ph="search" class="flex-1 rounded-lg px-3 py-2 text-sm bg-black/20 border border-white/10 outline-none" />
+      <button id="select-mode-btn" class="px-3 py-2 rounded-lg text-sm chip" data-i18n="select">Выбрать</button>
+    </div>
+  </header>
+
+  <main id="app" class="px-4 mt-4 space-y-3"></main>
+  <div id="search-results" class="hidden px-4 mt-4"></div>
+
+  <div id="empty-state" class="hidden flex-col items-center justify-center text-center px-8 py-24" style="color:var(--hint)">
+    <div class="text-4xl mb-3">🗂️</div>
+    <p class="font-medium mb-1" style="color:var(--text)" data-i18n="empty_title">Каталог пока пуст</p>
+    <p class="text-sm" data-i18n="empty_sub">Админ ещё не добавил ни одной категории с файлами.</p>
+  </div>
+
+  <div id="toast" class="fixed left-1/2 -translate-x-1/2 bottom-24 px-4 py-2 rounded-full text-sm font-medium opacity-0 pointer-events-none transition-opacity duration-300 z-30" style="background:var(--accent); color:#fff;"></div>
+
+  <div id="fallback-bar" class="hidden fixed bottom-0 left-0 right-0 p-3 z-20 gap-2 flex" style="background:var(--bg2); border-top:1px solid rgba(128,128,128,.15);">
+    <button id="fallback-send" class="flex-1 py-3 rounded-xl font-semibold" style="background:var(--accent); color:#fff;" data-i18n="send_chat">Отправить в чат</button>
+    <button id="fallback-download" class="flex-1 py-3 rounded-xl font-semibold" style="background:var(--accent2); color:#fff;" data-i18n="download">Скачать</button>
+  </div>
+
+  <!-- Настройки -->
+  <dialog id="settings-modal" class="modal p-5 w-80">
+    <h2 class="text-lg font-semibold mb-4" data-i18n="settings">Настройки</h2>
+    <div class="mb-4">
+      <p class="text-sm mb-2" style="color:var(--hint)" data-i18n="theme">Тема</p>
+      <div class="flex gap-2">
+        <button data-theme-choice="dark" class="flex-1 py-2 rounded-lg chip" data-i18n="dark">Тёмная</button>
+        <button data-theme-choice="light" class="flex-1 py-2 rounded-lg chip" data-i18n="light">Светлая</button>
+      </div>
+    </div>
+    <div class="mb-4">
+      <p class="text-sm mb-2" style="color:var(--hint)" data-i18n="language">Язык</p>
+      <div class="flex gap-2">
+        <button data-lang-choice="ru" class="flex-1 py-2 rounded-lg chip">RU</button>
+        <button data-lang-choice="uk" class="flex-1 py-2 rounded-lg chip">UA</button>
+        <button data-lang-choice="en" class="flex-1 py-2 rounded-lg chip">EN</button>
+      </div>
+    </div>
+    <div class="mb-4">
+      <p class="text-sm mb-2" style="color:var(--hint)" data-i18n="promo">Промокод</p>
+      <div class="flex gap-2">
+        <input id="promo-input" class="flex-1 rounded-lg px-3 py-2 text-sm bg-black/20 border border-white/10 outline-none" placeholder="КОД" />
+        <button id="promo-apply" class="px-3 py-2 rounded-lg chip" data-i18n="apply">Применить</button>
+      </div>
+    </div>
+    <button id="settings-close" class="w-full py-2 rounded-lg mt-2" style="background:var(--accent); color:#fff;" data-i18n="close">Закрыть</button>
+  </dialog>
+
+  <!-- Просмотрщик -->
+  <dialog id="viewer-modal" class="modal p-2 w-[95vw]">
+    <div class="flex justify-end p-2"><button id="viewer-close" class="text-xl">✕</button></div>
+    <div id="viewer-content" class="flex items-center justify-center min-h-[40vh]"></div>
+  </dialog>
+
+<script>
+  const tg = window.Telegram?.WebApp;
+  const isTelegram = !!(tg && typeof tg.sendData === 'function');
+  if (tg) { tg.ready(); tg.expand(); }
+  const initData = tg?.initData || '';
+
+  // ------------------------- i18n -------------------------
+  const DICT = {
+    ru: { title:'Каталог медиа', search:'Поиск по коду/тегу/названию...', select:'Выбрать', done:'Готово',
+      send_chat:'Отправить в чат', download:'Скачать', settings:'Настройки', theme:'Тема', dark:'Тёмная', light:'Светлая',
+      language:'Язык', promo:'Промокод', apply:'Применить', close:'Закрыть', empty_title:'Каталог пока пуст',
+      empty_sub:'Админ ещё не добавил ни одной категории с файлами.', locked:'Открыть за', tokens:'токен(ов)',
+      not_enough:'Недостаточно токенов. Пополните в Магазине бота.', sent:'Отправлено в чат ✅', unlocked:'Разблокировано ✅',
+      only_telegram:'Откройте каталог внутри Telegram', nothing_selected:'Ничего не выбрано', promo_ok:'Промокод применён! +',
+      promo_fail:'Не удалось применить промокод', no_results:'Ничего не найдено' },
+    uk: { title:'Каталог медіа', search:'Пошук за кодом/тегом/назвою...', select:'Вибрати', done:'Готово',
+      send_chat:'Надіслати в чат', download:'Завантажити', settings:'Налаштування', theme:'Тема', dark:'Темна', light:'Світла',
+      language:'Мова', promo:'Промокод', apply:'Застосувати', close:'Закрити', empty_title:'Каталог поки порожній',
+      empty_sub:'Адмін ще не додав жодної категорії з файлами.', locked:'Відкрити за', tokens:'токен(ів)',
+      not_enough:'Недостатньо токенів. Поповніть у Магазині бота.', sent:'Надіслано в чат ✅', unlocked:'Розблоковано ✅',
+      only_telegram:'Відкрийте каталог всередині Telegram', nothing_selected:'Нічого не вибрано', promo_ok:'Промокод застосовано! +',
+      promo_fail:'Не вдалося застосувати промокод', no_results:'Нічого не знайдено' },
+    en: { title:'Media Catalog', search:'Search by code/tag/name...', select:'Select', done:'Done',
+      send_chat:'Send to chat', download:'Download', settings:'Settings', theme:'Theme', dark:'Dark', light:'Light',
+      language:'Language', promo:'Promo code', apply:'Apply', close:'Close', empty_title:'Catalog is empty',
+      empty_sub:'Admin has not added any categories with files yet.', locked:'Unlock for', tokens:'token(s)',
+      not_enough:'Not enough tokens. Top up in the bot Shop.', sent:'Sent to chat ✅', unlocked:'Unlocked ✅',
+      only_telegram:'Open the catalog inside Telegram', nothing_selected:'Nothing selected', promo_ok:'Promo applied! +',
+      promo_fail:'Could not apply promo code', no_results:'No results' },
+  };
+  let lang = localStorage.getItem('bk_lang') || 'ru';
+  let theme = localStorage.getItem('bk_theme') || 'dark';
+  function t(key) { return (DICT[lang] && DICT[lang][key]) || DICT.ru[key] || key; }
+  function applyI18n() {
+    document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = t(el.getAttribute('data-i18n')); });
+    document.querySelectorAll('[data-i18n-ph]').forEach((el) => { el.placeholder = t(el.getAttribute('data-i18n-ph')); });
+  }
+  function applyTheme() { document.body.setAttribute('data-theme', theme); }
+  applyTheme(); applyI18n();
+
+  // ------------------------- API helper -------------------------
+  async function api(path, opts = {}) {
+    const headers = Object.assign({ 'Content-Type': 'application/json', 'X-Telegram-Init-Data': initData }, opts.headers || {});
+    const res = await fetch(path, Object.assign({}, opts, { headers }));
+    return res.json().catch(() => ({}));
+  }
+
+  // ------------------------- state -------------------------
+  let selectMode = false;
+  const selectedIds = new Set();
+  let currentTree = [];
+
+  const app = document.getElementById('app');
+  const emptyState = document.getElementById('empty-state');
+  const toastEl = document.getElementById('toast');
+  const fallbackBar = document.getElementById('fallback-bar');
+  const balanceChip = document.getElementById('balance-chip');
+  const searchInput = document.getElementById('search-input');
+  const searchResultsEl = document.getElementById('search-results');
+  const selectModeBtn = document.getElementById('select-mode-btn');
+
+  function showToast(msg) {
+    toastEl.textContent = msg; toastEl.classList.remove('opacity-0');
+    setTimeout(() => toastEl.classList.add('opacity-0'), 2200);
+  }
+  function updateBalance(tokens) {
+    if (tokens === null || tokens === undefined) { balanceChip.classList.add('hidden'); return; }
+    balanceChip.textContent = `${tokens} 🎫`;
+    balanceChip.classList.remove('hidden');
+  }
+  function escapeHtml(str) { const d = document.createElement('div'); d.textContent = str || ''; return d.innerHTML; }
+
+  // ------------------------- rendering -------------------------
+  function skeletonHTML() {
+    return `<div class="space-y-3">${[1,2,3].map(()=>`
+      <div class="rounded-2xl p-4 card"><div class="h-4 w-32 rounded skeleton mb-3"></div>
+        <div class="grid grid-cols-3 gap-2">
+          <div class="aspect-square rounded-xl skeleton"></div>
+          <div class="aspect-square rounded-xl skeleton"></div>
+          <div class="aspect-square rounded-xl skeleton"></div>
+        </div></div>`).join('')}</div>`;
+  }
+
+  function mediaCardHTML(media) {
+    const locked = media.type !== 'link' && media.type !== 'document' ? !media.unlocked : false;
+    let inner;
+    if (media.type === 'photo') {
+      const src = `/api/file/${encodeURIComponent(media.unlocked ? media.file_id : (media.thumb_file_id || media.file_id))}`;
+      inner = `<img src="${src}" loading="lazy" class="w-full h-full object-cover ${locked ? 'blurred' : ''}"
+                 onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" />
+               <div class="hidden w-full h-full items-center justify-center text-2xl" style="color:var(--hint)">🖼️</div>`;
+    } else if (media.type === 'video') {
+      if (media.thumb_file_id) {
+        inner = `<img src="/api/file/${encodeURIComponent(media.thumb_file_id)}" class="w-full h-full object-cover ${locked ? 'blurred' : ''}" />`;
+      } else {
+        inner = `<div class="w-full h-full flex items-center justify-center text-3xl" style="color:var(--hint)">🎬</div>`;
+      }
+      inner += `<span class="video-badge absolute bottom-1.5 right-1.5 text-[10px] px-1.5 py-0.5 rounded-full">▶</span>`;
+    } else if (media.type === 'document') {
+      inner = `<div class="doc-card w-full h-full"><span class="text-2xl">📦</span>
+        <span class="text-[10px] leading-tight" style="color:var(--hint)">${escapeHtml((media.caption||'файл').slice(0,28))}</span></div>`;
+    } else if (media.type === 'link') {
+      inner = `<div class="link-card w-full h-full"><span class="text-2xl">🔗</span>
+        <span class="text-[10px] leading-tight break-all" style="color:var(--hint)">${escapeHtml((media.file_id||'').replace(/^https?:\/\//,'').slice(0,32))}</span></div>`;
+    } else { inner = `<div class="w-full h-full flex items-center justify-center text-2xl">📄</div>`; }
+
+    const lockBadge = locked ? `<span class="lock-badge absolute top-1.5 right-1.5 text-[10px] px-1.5 py-0.5 rounded-full">🔒 1🎫</span>` : '';
+    const heart = `<button class="heart-btn text-lg" data-fav-id="${media.id}">${media.liked ? '❤️' : '🤍'}</button>`;
+    const checkbox = selectMode && !locked ? `<span class="absolute top-1.5 right-1.5 text-lg select-check" data-check-for="${media.id}">${selectedIds.has(media.id)?'✅':'⬜'}</span>` : '';
+    const codeTag = `<span class="absolute bottom-1.5 left-1.5 text-[9px] px-1 py-0.5 rounded" style="background:rgba(0,0,0,.5); color:#fff">${media.code}</span>`;
+
+    return `<button class="card relative rounded-xl overflow-hidden aspect-square flex items-center justify-center"
+               data-media-id="${media.id}" data-locked="${locked}" data-type="${media.type}">
+        ${heart}${inner}${lockBadge}${checkbox}${codeTag}
+      </button>`;
+  }
+
+  function mediaGridHTML(list) {
+    if (!list.length) return `<p class="text-xs mt-2" style="color:var(--hint)">—</p>`;
+    return `<div class="grid grid-cols-3 gap-2 mt-2">${list.map(mediaCardHTML).join('')}</div>`;
+  }
+  function subcategoryBlockHTML(sub) {
+    return `<div class="mt-3 border-l border-white/10 pl-3">
+      <button class="w-full flex items-center justify-between" data-toggle-sub>
+        <div class="flex items-center gap-2"><span class="text-sm font-medium">📂 ${escapeHtml(sub.name)}</span>
+          <span class="chip text-[11px] px-1.5 py-0.5 rounded-full">${sub.media.length}</span></div>
+        <span class="accordion-arrow" style="color:var(--hint)">›</span>
+      </button>
+      <div class="sub-body hidden">${mediaGridHTML(sub.media)}</div>
+    </div>`;
+  }
+  function categoryBlockHTML(cat) {
+    const total = cat.media.length + cat.subcategories.reduce((s,x)=>s+x.media.length,0);
+    return `<section class="rounded-2xl card p-4" data-category-block>
+      <button class="w-full flex items-center justify-between" data-toggle-category>
+        <div class="flex items-center gap-2"><span class="text-base font-semibold">${escapeHtml(cat.name)}</span>
+          <span class="chip text-[11px] px-1.5 py-0.5 rounded-full">${total}</span></div>
+        <span class="accordion-arrow" style="color:var(--hint)">›</span>
+      </button>
+      <div class="category-body hidden mt-1">
+        ${mediaGridHTML(cat.media)}
+        ${cat.subcategories.map(subcategoryBlockHTML).join('')}
+      </div>
+    </section>`;
+  }
+
+  async function loadCatalog() {
+    app.innerHTML = skeletonHTML();
+    const data = await api('/api/categories');
+    currentTree = data.tree || [];
+    updateBalance(data.tokens);
+    if (!currentTree.length) { app.innerHTML=''; emptyState.classList.remove('hidden'); emptyState.classList.add('flex'); return; }
+    app.innerHTML = currentTree.map(categoryBlockHTML).join('');
+    attachGridHandlers(app);
+  }
+
+  function attachGridHandlers(root) {
+    root.querySelectorAll('[data-toggle-category]').forEach((btn) => btn.addEventListener('click', () => {
+      const sec = btn.closest('[data-category-block]');
+      sec.querySelector('.category-body').classList.toggle('hidden');
+      sec.classList.toggle('accordion-open');
+    }));
+    root.querySelectorAll('[data-toggle-sub]').forEach((btn) => btn.addEventListener('click', () => {
+      const wrap = btn.parentElement;
+      wrap.querySelector('.sub-body').classList.toggle('hidden');
+      wrap.classList.toggle('accordion-open');
+    }));
+    root.querySelectorAll('[data-media-id]').forEach((btn) => btn.addEventListener('click', (e) => {
+      if (e.target.closest('[data-fav-id]')) return;
+      onCardTap(btn);
+    }));
+    root.querySelectorAll('[data-fav-id]').forEach((btn) => btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const id = Number(btn.getAttribute('data-fav-id'));
+      const r = await api('/api/favorite', { method:'POST', body: JSON.stringify({ mediaId: id }) });
+      btn.textContent = r.liked ? '❤️' : '🤍';
+    }));
+  }
+
+  async function onCardTap(btn) {
+    const id = Number(btn.getAttribute('data-media-id'));
+    const locked = btn.getAttribute('data-locked') === 'true';
+    if (selectMode && !locked) { toggleSelect(id, btn); return; }
+    if (locked) { await unlockFlow(id); return; }
+    openViewer(id, btn.getAttribute('data-type'));
+  }
+
+  function toggleSelect(id, btn) {
+    if (selectedIds.has(id)) selectedIds.delete(id); else selectedIds.add(id);
+    const chk = btn.querySelector('.select-check');
+    if (chk) chk.textContent = selectedIds.has(id) ? '✅' : '⬜';
+    if (tg?.HapticFeedback) tg.HapticFeedback.selectionChanged();
+    fallbackBar.classList.toggle('hidden', selectedIds.size === 0);
+    if (isTelegram && tg.MainButton) {
+      if (selectedIds.size > 0) { tg.MainButton.setText(`📤 ${t('send_chat')} (${selectedIds.size})`); tg.MainButton.show(); }
+      else tg.MainButton.hide();
+    }
+  }
+
+  async function unlockFlow(id) {
+    const r = await api('/api/unlock', { method:'POST', body: JSON.stringify({ mediaId: id }) });
+    if (r.error === 'auth_required') { showToast(t('only_telegram')); return; }
+    if (r.error === 'not_enough_tokens') { showToast(t('not_enough')); updateBalance(r.balance); return; }
+    if (r.ok) { showToast(t('unlocked')); updateBalance(r.balance); loadCatalog(); }
+  }
+
+  function openViewer(id, type) {
+    const modal = document.getElementById('viewer-modal');
+    const content = document.getElementById('viewer-content');
+    const media = findMediaById(id);
+    if (!media) return;
+    if (type === 'photo') content.innerHTML = `<img src="/api/file/${encodeURIComponent(media.file_id)}" class="max-h-[70vh] max-w-full rounded-lg" />`;
+    else if (type === 'video') content.innerHTML = `<video src="/api/file/${encodeURIComponent(media.file_id)}" controls autoplay class="max-h-[70vh] max-w-full rounded-lg"></video>`;
+    else return;
+    modal.showModal();
+  }
+  function findMediaById(id) {
+    for (const cat of currentTree) {
+      for (const m of cat.media) if (m.id === id) return m;
+      for (const sub of cat.subcategories) for (const m of sub.media) if (m.id === id) return m;
+    }
+    for (const m of lastSearchResults) if (m.id === id) return m;
+    return null;
+  }
+  document.getElementById('viewer-close').addEventListener('click', () => document.getElementById('viewer-modal').close());
+
+  // ------------------------- select mode toggle -------------------------
+  selectModeBtn.addEventListener('click', () => {
+    selectMode = !selectMode;
+    selectModeBtn.classList.toggle('opacity-60', !selectMode);
+    selectedIds.clear();
+    fallbackBar.classList.add('hidden');
+    if (isTelegram && tg.MainButton) tg.MainButton.hide();
+    render();
+  });
+  function render() {
+    if (searchResultsEl.classList.contains('hidden')) loadCatalog(); else renderSearch(lastSearchResults);
+  }
+
+  async function doSendSelected() {
+    if (selectedIds.size === 0) { showToast(t('nothing_selected')); return; }
+    const r = await api('/api/send-selected', { method:'POST', body: JSON.stringify({ mediaIds:[...selectedIds] }) });
+    showToast(t('sent') + ` (${r.sent})`);
+    selectedIds.clear(); fallbackBar.classList.add('hidden');
+    if (isTelegram && tg.MainButton) tg.MainButton.hide();
+    render();
+  }
+  async function doDownloadSelected() {
+    for (const id of selectedIds) {
+      const media = findMediaById(id);
+      if (!media || !media.unlocked) continue;
+      try {
+        const resp = await fetch(`/api/file/${encodeURIComponent(media.file_id)}`);
+        const blob = await resp.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = `${media.code}.${media.type === 'photo' ? 'jpg' : 'mp4'}`;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+      } catch (e) { console.error(e); }
+    }
+    showToast('OK');
+  }
+  if (isTelegram && tg.MainButton) tg.MainButton.onClick(doSendSelected);
+  document.getElementById('fallback-send').addEventListener('click', doSendSelected);
+  document.getElementById('fallback-download').addEventListener('click', doDownloadSelected);
+
+  // ------------------------- search -------------------------
+  let lastSearchResults = [];
+  let searchTimer = null;
+  searchInput.addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    const q = searchInput.value.trim();
+    if (!q) { searchResultsEl.classList.add('hidden'); searchResultsEl.innerHTML=''; app.classList.remove('hidden'); return; }
+    searchTimer = setTimeout(async () => {
+      const r = await api('/api/search?q=' + encodeURIComponent(q));
+      lastSearchResults = r.results || [];
+      renderSearch(lastSearchResults);
+    }, 300);
+  });
+  function renderSearch(results) {
+    app.classList.add('hidden');
+    searchResultsEl.classList.remove('hidden');
+    searchResultsEl.innerHTML = results.length
+      ? `<div class="grid grid-cols-3 gap-2">${results.map(mediaCardHTML).join('')}</div>`
+      : `<p class="text-sm text-center py-10" style="color:var(--hint)">${t('no_results')}</p>`;
+    attachGridHandlers(searchResultsEl);
+  }
+
+  // ------------------------- settings -------------------------
+  const settingsModal = document.getElementById('settings-modal');
+  document.getElementById('settings-btn').addEventListener('click', () => settingsModal.showModal());
+  document.getElementById('settings-close').addEventListener('click', () => settingsModal.close());
+  document.querySelectorAll('[data-theme-choice]').forEach((b) => b.addEventListener('click', () => {
+    theme = b.getAttribute('data-theme-choice'); localStorage.setItem('bk_theme', theme); applyTheme();
+  }));
+  document.querySelectorAll('[data-lang-choice]').forEach((b) => b.addEventListener('click', () => {
+    lang = b.getAttribute('data-lang-choice'); localStorage.setItem('bk_lang', lang); applyI18n();
+  }));
+  document.getElementById('promo-apply').addEventListener('click', async () => {
+    const code = document.getElementById('promo-input').value.trim();
+    if (!code) return;
+    const r = await api('/api/promo', { method:'POST', body: JSON.stringify({ code }) });
+    if (r.ok) { showToast(t('promo_ok') + r.tokens); loadCatalog(); } else showToast(t('promo_fail'));
+  });
+
+  loadCatalog();
+</script>
+</body>
+</html>
